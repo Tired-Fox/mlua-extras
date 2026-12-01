@@ -363,6 +363,18 @@ pub trait TypedDataMethods<T> {
         R: IntoLuaMulti + TypedMultiValue,
         M: 'static + MaybeSend + FnMut(&Lua, &mut T, A) -> mlua::Result<R>;
 
+    /// Exposes a method that moves the userdata
+    ///
+    /// Trying to use the userdata again after calling this method will cause a
+    /// [`Error::BadArgument`] error for `self` whose cause is [`Error::UserDataDestructed`].
+    fn add_method_once<S, A, R, M>(&mut self, name: S, method: M)
+    where
+        T: 'static,
+        S: Into<String>,
+        A: FromLuaMulti + TypedMultiValue,
+        R: IntoLuaMulti + TypedMultiValue,
+        M: 'static + MaybeSend + Fn(&Lua, T, A) -> mlua::Result<R>;
+
     #[cfg(feature = "async")]
     ///exposes an async method to lua
     fn add_async_method<S: Into<String>, A, R, M, MR>(&mut self, name: S, method: M)
@@ -374,11 +386,25 @@ pub trait TypedDataMethods<T> {
         R: IntoLuaMulti + TypedMultiValue;
 
     #[cfg(feature = "async")]
-    ///exposes an async method to lua
+    /// Exposes an async method to lua
     fn add_async_method_mut<S: Into<String>, A, R, M, MR>(&mut self, name: S, method: M)
     where
         T: 'static,
         M: Fn(Lua, UserDataRefMut<T>, A) -> MR + MaybeSend + 'static,
+        A: FromLuaMulti + TypedMultiValue,
+        MR: std::future::Future<Output = mlua::Result<R>> + MaybeSend + 'static,
+        R: IntoLuaMulti + TypedMultiValue;
+
+    #[cfg(feature = "async")]
+    /// Exposes a async method that moves the userdata
+    ///
+    /// Trying to use the userdata again after calling this method will cause a
+    /// [`Error::BadArgument`] error for `self` whose cause is [`Error::UserDataDestructed`].
+    fn add_async_method_once<S, A, R, M, MR>(&mut self, name: S, _method: M)
+    where
+        S: Into<String>,
+        T: 'static,
+        M: Fn(Lua, T, A) -> MR + MaybeSend + 'static,
         A: FromLuaMulti + TypedMultiValue,
         MR: std::future::Future<Output = mlua::Result<R>> + MaybeSend + 'static,
         R: IntoLuaMulti + TypedMultiValue;
@@ -936,6 +962,24 @@ impl<T: TypedUserData> TypedDataMethods<T> for TypedUserDataRegistry<T> {
         );
     }
 
+    fn add_method_once<S, A, R, M>(&mut self, name: S, _: M)
+    where
+        S: Into<String>,
+        A: FromLuaMulti + TypedMultiValue,
+        R: IntoLuaMulti + TypedMultiValue,
+        M: 'static + MaybeSend + FnMut(&Lua, T, A) -> mlua::Result<R>,
+    {
+        let name: Cow<'static, str> = name.into().into();
+        self.raw.methods.insert(
+            name.into(),
+            Func::new::<A, R>(
+                self.queued_doc.take(),
+                self.queued_params.drain(..).collect(),
+                self.queued_returns.drain(..).collect(),
+            ),
+        );
+    }
+
     fn add_meta_method<A, R, M>(&mut self, meta: impl Into<String>, _: M)
     where
         A: FromLuaMulti + TypedMultiValue,
@@ -978,6 +1022,26 @@ impl<T: TypedUserData> TypedDataMethods<T> for TypedUserDataRegistry<T> {
     where
         T: 'static,
         M: Fn(Lua, mlua::UserDataRefMut<T>, A) -> MR + MaybeSend + 'static,
+        A: FromLuaMulti + TypedMultiValue,
+        MR: std::future::Future<Output = mlua::Result<R>> + MaybeSend + 'static,
+        R: IntoLuaMulti + TypedMultiValue,
+    {
+        let name: Cow<'static, str> = name.into().into();
+        self.raw.methods.insert(
+            name.into(),
+            Func::new::<A, R>(
+                self.queued_doc.take(),
+                self.queued_params.drain(..).collect(),
+                self.queued_returns.drain(..).collect(),
+            ),
+        );
+    }
+
+    #[cfg(feature = "async")]
+    fn add_async_method_once<S: Into<String>, A, R, M, MR>(&mut self, name: S, _method: M)
+    where
+        T: 'static,
+        M: Fn(Lua, T, A) -> MR + MaybeSend + 'static,
         A: FromLuaMulti + TypedMultiValue,
         MR: std::future::Future<Output = mlua::Result<R>> + MaybeSend + 'static,
         R: IntoLuaMulti + TypedMultiValue,
