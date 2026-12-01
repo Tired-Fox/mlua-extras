@@ -194,6 +194,17 @@ impl<'ctx, T: UserData, U: UserDataMethods<T>> TypedDataMethods<T>
         self.0.add_method_mut(name, method)
     }
 
+    fn add_method_once<S, A, R, M>(&mut self, name: S, method: M)
+    where
+        T: 'static,
+        S: Into<String>,
+        A: FromLuaMulti + TypedMultiValue,
+        R: IntoLuaMulti + TypedMultiValue,
+        M: Fn(&Lua, T, A) -> mlua::Result<R> + MaybeSend + 'static,
+    {
+        self.0.add_method_once(name, method)
+    }
+
     fn add_meta_method<A, R, M>(&mut self, meta: impl Into<String>, method: M)
     where
         A: FromLuaMulti + TypedMultiValue,
@@ -225,6 +236,18 @@ impl<'ctx, T: UserData, U: UserDataMethods<T>> TypedDataMethods<T>
         R: IntoLuaMulti + TypedMultiValue,
     {
         self.0.add_async_method_mut(name, method)
+    }
+
+    #[cfg(feature = "async")]
+    fn add_async_method_once<S: Into<String>, A, R, M, MR>(&mut self, name: S, method: M)
+    where
+        T: 'static,
+        M: Fn(Lua, T, A) -> MR + MaybeSend + 'static,
+        A: FromLuaMulti + TypedMultiValue,
+        MR: std::future::Future<Output = mlua::Result<R>> + MaybeSend + 'static,
+        R: IntoLuaMulti + TypedMultiValue,
+    {
+        self.0.add_async_method_once(name, method)
     }
 
     fn add_function_mut<S, A, R, F>(&mut self, name: S, function: F)
